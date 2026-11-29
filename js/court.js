@@ -111,7 +111,7 @@ var Court = (function () {
   /* Lanza la pelota. o: {from, pe (error de fuerza, fracción), ae (error lateral, grados), arc (grados), money, magnet, kind} */
   C.launch = function (o, cb) {
     var p = o.from.slice(), tgt = [RIM.x, RIM.y, RIM.z - 0.03];
-    var s = solveShot(p, tgt, (o.arc || 50) * Math.PI / 180);
+    var s = solveShot(p, tgt, Math.max(38, Math.min(74, o.arc || 50)) * Math.PI / 180);
     var v = s.v * (1 + (o.pe || 0)), yaw = s.yaw + (o.ae || 0) * Math.PI / 180, th = s.th + (o.pa || 0) * Math.PI / 180;
     var hv = v * Math.cos(th);
     ball = { p: p, v: [Math.sin(yaw) * hv, v * Math.sin(th), Math.cos(yaw) * hv], rot: o.rot || 0, spin: o.spin != null ? o.spin : -8, money: o.money, t: 0, made: false, through: false, touched: 0, board: 0, done: false, magnet: o.magnet || 0, floor: 0, rest: 0 };
@@ -142,7 +142,7 @@ var Court = (function () {
   }
   function hitBoard(b) {
     if (b.p[2] - BALL_R < BOARD.z && b.p[2] > BOARD.z - 0.3 && b.p[0] > BOARD.x0 - BALL_R && b.p[0] < BOARD.x1 + BALL_R && b.p[1] > BOARD.y0 - BALL_R && b.p[1] < BOARD.y1 + BALL_R && b.v[2] < 0) {
-      b.p[2] = BOARD.z + BALL_R; b.v[2] = -b.v[2] * 0.6; b.v[0] *= 0.9; b.v[1] *= 0.9; b.v[1] += b.spin * 0.015; b.spin = -b.spin * 0.5; b.board++;
+      b.p[2] = BOARD.z + BALL_R; b.v[2] = -b.v[2] * 0.6; b.v[0] *= 0.9; b.v[1] *= 0.9; b.v[1] += b.spin * 0.022; b.spin = -b.spin * 0.5; b.board++;
       if (events.board) events.board();
     }
     // aro unido al tablero (el soporte): si pasa muy atrás, rebota

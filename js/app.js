@@ -24,7 +24,7 @@ if (!S.prefs.cam) S.prefs.cam = 'arcade';
 window.T3 = window.T3 || {}; window.T3.style = S.prefs.cam;
 S.profiles = S.profiles || {};
 S.roster = S.roster || [];
-S.mode = S.mode || 'prac'; S.diff = S.diff || 'facil'; S.input = S.input || (IS_TOUCH ? 'pull' : 'meter'); S.rival = S.rival || 'no'; S.rotate = S.rotate !== false;
+S.mode = S.mode || 'prac'; S.diff = S.diff || 'facil'; S.input = S.input || (IS_TOUCH ? 'aro' : 'meter'); if (!S.inputV2) { if (IS_TOUCH && S.input !== 'sim') S.input = 'aro'; S.inputV2 = 1; } S.rival = S.rival || 'no'; S.rotate = S.rotate !== false;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 function newProfile(name, av, id) {
   id = id || 'p' + Math.random().toString(36).slice(2, 9);
@@ -302,14 +302,14 @@ function openNewPlayer(id) {
 }
 
 /* ================= MODO ================= */
-var INPUTS = { pull: '🏹 Tirachinas', swipe: '👆 Latigazo', meter: '⏱️ Medidor', sim: '📱 Simulación' };
+var INPUTS = { aro: '🏀 Al aro', pull: '🏹 Tirachinas', swipe: '👆 Latigazo', meter: '⏱️ Medidor', sim: '📱 Simulación' };
 RENDER.mode = function () {
   $('#modes').innerHTML = [['prac', '🎯', 'Práctica', 'Elegí la posición y tirá todo lo que quieras. Rack perfecto = festejo.'], ['conc', '🏆', 'Concurso', '5 racks contra reloj. La última de cada rack es la money ball (vale 2).']]
     .map(function (m, i) { return '<button class="card' + (S.mode === m[0] ? ' on' : '') + '" data-mode="' + m[0] + '" data-k="' + (i + 1) + '"><span class="e">' + m[1] + '</span><b>' + m[2] + '</b><small>' + m[3] + '</small></button>'; }).join('');
   var k = 3;
   $('#diffs').innerHTML = '<span class="lbl">Dificultad</span>' + Object.keys(DIFFS).map(function (d) { return '<button class="pill' + (S.diff === d ? ' on' : '') + '" data-diff="' + d + '" data-k="' + (k++) + '">' + DIFFS[d].e + ' ' + DIFFS[d].n + '</button>'; }).join('');
   var sims = Sim.supported() && IS_TOUCH;
-  if (S.input === 'sim' && !sims) S.input = IS_TOUCH ? 'swipe' : 'meter';
+  if (S.input === 'sim' && !sims) S.input = IS_TOUCH ? 'aro' : 'meter';
   var rivalName = S.rival === 'no' ? 'Sin rival' : '🤖 ' + starById(S.rival).short;
   $('#moreOpts').innerHTML = '<button class="pill" data-act="cycleInput" data-k="6">Tirar: ' + INPUTS[S.input] + '</button>' +
     (S.mode === 'conc' ? '<button class="pill" data-act="cycleRival" data-k="7">Rival: ' + rivalName + '</button>' : '<button class="pill' + (S.rotate ? ' on' : '') + '" data-act="toggleRotate" data-k="7">🔄 Cambiar de posición: ' + (S.rotate ? 'sí' : 'no') + '</button>') +
@@ -595,7 +595,7 @@ function shootWith(inp) {
   setTimeout(function () {
     if (G.token !== token) return;
     G.shooter.hasBall = false;
-    Court.launch({ from: from, pe: pe, ae: ae, arc: G.diff === 'facil' ? 54 : 50, money: money, magnet: D.magnet, spin: inp.spin, rot: inp.rot }, {
+    Court.launch({ from: from, pe: pe, ae: ae, arc: inp.arc ? inp.arc + (G.diff === 'facil' ? 3 : 0) : (G.diff === 'facil' ? 54 : 50), money: money, magnet: D.magnet, spin: inp.spin, rot: inp.rot }, {
       rim: function (k2) { SFX.rim(k2); },
       board: function () { SFX.board(); },
       floor: function (k2) { SFX.floor(k2); },
@@ -700,7 +700,7 @@ function gameDigit(dig) {
   return false;
 }
 function cycleGameInput() {
-  var list = ['pull', 'swipe', 'meter'].concat(Sim.supported() && IS_TOUCH ? ['sim'] : []);
+  var list = ['aro', 'pull', 'swipe', 'meter'].concat(Sim.supported() && IS_TOUCH ? ['sim'] : []);
   var i = list.indexOf(G.input); G.input = list[(i + 1) % list.length]; S.input = G.input; save();
   if (G.input === 'sim') startSimLocal(); else stopSimLocal();
   toast('Tirar: ' + INPUTS[G.input]); updateHUD();
@@ -821,6 +821,7 @@ function updateHUD() {
 }
 function hintText() {
   if (!G) return '';
+  if (G.input === 'aro') return 'Dibujá el tiro con el dedo hacia el aro: largo y rápido = fuerte. Un pico alto = globito, un rulo = efecto';
   if (G.input === 'pull') return 'Apoyá el dedo, estirá hacia ABAJO como una gomera y soltá: más estirado = más fuerte';
   if (G.input === 'swipe') return IS_TOUCH ? 'Tirá con un latigazo hacia arriba: rápido = fuerte, llená el anillo hasta la zona verde' : 'Arrastrá rápido hacia arriba con el mouse · o usá el 0 / espacio';
   if (G.input === 'meter') return IS_TOUCH ? 'Mantené apretado y soltá en la zona verde' : 'Apretá 0 para tirar y otra vez (o soltá) en la zona verde';
@@ -908,38 +909,62 @@ function renderGame(t) {
   }
   // gesto de tiro (estela + anillo de potencia)
   var dtF = Math.min(0.05, t - (G._lf || t)); G._lf = t;
-  if ((G.input === 'swipe' || G.input === 'pull') && (G.phase === 'ready' || G.phase === 'set' || gest().busy())) {
+  if (G.input === 'aro' && G.phase === 'ready' && !flick.active && G.diff !== 'pro') aroHint(ctx, w, h, t);
+  if (isGest(G.input) && (G.phase === 'ready' || G.phase === 'set' || gest().busy())) {
     var pr = S.prefs.theme === 'princess', mon = isMoney(G.spot, G.ball), pP = P();
-    gest().draw(ctx, dtF, { ballX: w / 2, ballY: h * 0.8, r: Math.min(w, h) * 0.055, fire: (pP.streak || 0) >= 3, zone: aimZone(),
+    gest().draw(ctx, dtF, { ballX: w / 2, ballY: h * 0.8, noIdle: G.input === 'aro', r: Math.min(w, h) * 0.055, fire: (pP.streak || 0) >= 3, zone: aimZone(),
       drawBall: function (c2, x, y, r) { Court.drawBallScreen(c2, x, y, r, 0, mon, pr); } });
   }
-  G.aim = (G.input === 'swipe' || G.input === 'pull') ? gest().preview() : null;
+  G.aim = isGest(G.input) ? gest().preview() : null;
   document.body.classList.toggle('flicking', flick.active);
   if (G.aim) { var sk0 = P().sk, D0 = DIFFS[G.diff]; G.aim.k = (1.25 - sk0.tiro / 100 * 0.5) * D0.help * (G.diff === 'facil' ? 0.8 : 1); }
 }
 function aimZone() { return G.diff === 'facil' ? [0.72, 1.28] : G.diff === 'pro' ? [0.94, 1.06] : [0.88, 1.12]; }
-var flickG = new Flick(), pullG = new Pull();
-function gest() { return G && G.input === 'pull' ? pullG : flickG; }
+var flickG = new Flick(), pullG = new Pull(), aroG = new Flick({ shape: true, trail: 0.9 });
+function isGest(m) { return m === 'swipe' || m === 'pull' || m === 'aro'; }
+function gest() { return G && G.input === 'pull' ? pullG : G && G.input === 'aro' ? aroG : flickG; }
+/* "Al aro": se dibuja el tiro desde donde arranca el dedo hacia el aro, esté donde esté el jugador */
+function aroDir(x, y) {
+  var r = Arcade.rimScreen && Arcade.rimScreen(), W = cv.width, H = cv.height;
+  if (!r) return { dir: { x: 0, y: -1 }, ideal: Flick.IDEAL_D, tx: x, ty: y - H * 0.3, off: false };
+  var dx = r.x - x, dy = r.y - y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+  // si el aro no entra en pantalla (celu parado), el objetivo es el borde en esa dirección
+  var tx = ux > 0 ? (W - x) / ux : ux < 0 ? -x / ux : 1e9, ty = uy > 0 ? (H - y) / uy : uy < 0 ? -y / uy : 1e9;
+  var reach = Math.min(L, Math.min(tx, ty) * 0.9);
+  return { dir: { x: ux, y: uy }, ideal: Math.max(0.18 * H, reach * 0.92) / H, tx: x + ux * reach, ty: y + uy * reach, off: reach < L - 2 };
+}
+function aroHint(c, w, h, t) {
+  var sb = G.shooter.ballScreen; if (!sb) return;
+  var a = aroDir(sb[0], sb[1]), x0 = sb[0], y0 = sb[1], k = (t * 0.6) % 1, L = Math.hypot(a.tx - x0, a.ty - y0), pk = L * 0.28;
+  var pt = function (e) { return [x0 + (a.tx - x0) * e, y0 + (a.ty - y0) * e - Math.sin(e * Math.PI) * pk]; };
+  c.save(); c.setLineDash([10, 12]); c.lineDashOffset = -t * 40; c.lineWidth = Math.max(3, h * 0.006); c.strokeStyle = 'rgba(255,255,255,.55)';
+  c.beginPath(); for (var i = 0; i <= 24; i++) { var q = pt(i / 24); if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); } c.stroke();
+  c.setLineDash([]); var e1 = pt(1), e0 = pt(0.94), an = Math.atan2(e1[1] - e0[1], e1[0] - e0[0]), s = Math.max(12, h * 0.022);
+  if (a.off) { c.fillStyle = 'rgba(255,210,63,.9)'; c.beginPath(); c.moveTo(e1[0] + Math.cos(an) * s, e1[1] + Math.sin(an) * s); c.lineTo(e1[0] + Math.cos(an + 2.5) * s, e1[1] + Math.sin(an + 2.5) * s); c.lineTo(e1[0] + Math.cos(an - 2.5) * s, e1[1] + Math.sin(an - 2.5) * s); c.fill(); }
+  var m = pt(k); c.globalAlpha = Math.sin(k * Math.PI); c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(m[0], m[1], Math.max(6, h * 0.012), 0, 7); c.fill();
+  c.restore();
+}
 var flick = { get active() { return gest().active; }, get y0() { return gest().y0; } };
 
 /* ---------- toque / mouse en la cancha ---------- */
 cv.addEventListener('pointerdown', function (e) {
   ac(); if (!G || G.input === 'sim') return;
   var dpr = cv.width / cv.clientWidth, x = e.clientX * dpr, y = e.clientY * dpr;
-  if (G.input === 'swipe' || G.input === 'pull') { if (!canShoot()) return; gest().start(x, y, cv.height); try { cv.setPointerCapture(e.pointerId); } catch (er) {} }
+  if (isGest(G.input)) { if (!canShoot()) return; if (G.input === 'aro') { var ad = aroDir(x, y); aroG.o.dead = G.diff === 'facil' ? 12 : G.diff === 'pro' ? 5 : 8; aroG.start(x, y, cv.height, ad.dir, ad.ideal); } else gest().start(x, y, cv.height); try { cv.setPointerCapture(e.pointerId); } catch (er) {} }
   else { if (G.meter) { meterRelease(); meterTap = false; } else if (canShoot()) { meterStart(); meterTap = true; keyDownAt = performance.now(); } }
 });
 cv.addEventListener('pointermove', function (e) {
   if (!G || !flick.active) return; var dpr = cv.width / cv.clientWidth;
   var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (var i = 0; i < evs.length; i++) gest().move(evs[i].clientX * dpr, evs[i].clientY * dpr);
-  if (G.phase === 'ready' && Math.abs(gest().y0 - e.clientY * dpr) > cv.height * 0.04) armShot();
+  if (G.phase === 'ready' && Math.hypot(gest().x0 - e.clientX * dpr, gest().y0 - e.clientY * dpr) > cv.height * 0.04) armShot();
 });
 function flickUp() {
   if (!G || !flick.active) return false;
   var r = gest().end();
   if (!r) { if (G.phase === 'set') G.phase = 'ready'; return true; }
-  shootWith({ pe: r.pe, ae: r.ae, kind: 'swipe', spin: r.spin, rot: r.rot });
+  if (r.loop) bigMsg(r.loop > 0 ? '🌀 ¡CON EFECTO!' : '🌀 ¡CONTRAEFECTO!'); else if (r.peak > 0.5) bigMsg('🎈 ¡GLOBITO!');
+  shootWith({ pe: r.pe, ae: r.ae, kind: 'swipe', spin: r.spin, rot: r.rot, arc: r.arc });
   return true;
 }
 cv.addEventListener('pointerup', function () {
@@ -964,7 +989,7 @@ function startSimLocal() {
   });
 }
 function stopSimLocal() { Sim.stop(); }
-$('#simExit').addEventListener('pointerdown', function () { simHold = setTimeout(function () { if (G) { G.input = S.input = IS_TOUCH ? 'swipe' : 'meter'; save(); stopSimLocal(); updateHUD(); toast('Saliste del modo simulación'); } }, 1100); });
+$('#simExit').addEventListener('pointerdown', function () { simHold = setTimeout(function () { if (G) { G.input = S.input = IS_TOUCH ? 'aro' : 'meter'; save(); stopSimLocal(); updateHUD(); toast('Saliste del modo simulación'); } }, 1100); });
 ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { $('#simExit').addEventListener(ev, function () { clearTimeout(simHold); }); });
 
 /* ================= CALIBRACIÓN ================= */
@@ -1022,13 +1047,14 @@ function hideOv() { $('#ov').classList.add('hidden'); $('#ov').innerHTML = ''; b
 
 /* ================= TUTORIAL ================= */
 var TUTO = {
+  aro: { n: '🏀 Al aro', tips: ['Apoyá el dedo cerca del jugador.', 'Dibujá el tiro hacia el aro, como la curva que haría la pelota: más largo y más rápido = más fuerte.', 'Si hacés un pico bien alto sale un globito; si hacés un rulo, la pelota sale girando con efecto (se nota cuando pega en el tablero).', 'Soltá cuando el anillo esté en verde.'] },
   pull: { n: '🏹 Tirachinas', tips: ['Apoyá el dedo en cualquier lado de la pantalla.', 'Estirá hacia ABAJO, como una gomera: cuanto más estirás, más fuerte.', 'Para apuntar, estirá un poquito para el costado contrario (la flecha te muestra adónde va).', 'Cuando la barra está en verde, soltá.'] },
   swipe: { n: '👆 Latigazo', tips: ['Apoyá el dedo y hacé un latigazo rápido hacia arriba.', 'No hace falta dibujar la curva: la estela es solo un efecto.', 'La fuerza sale de la VELOCIDAD del dedo; la dirección, del final del gesto.', 'Un golpe de muñeca al final le da más efecto a la pelota.'] },
   meter: { n: '⏱️ Medidor', tips: ['Apretá 0 (o tocá y mantené) y la barra empieza a subir.', 'Soltá (o apretá otra vez) cuando esté en la zona verde.', 'Ideal para la tele con el control remoto.'] },
   sim: { n: '📱 Simulación', tips: ['Agarrá el celu como siempre: la palma atrás y la pantalla mirándote.', 'Subilo a la frente, como la pelota antes de tirar, y quedate quieto: vibra y hace "tic".', 'Tirá con el brazo y la muñeca como un tiro de verdad (¡sin soltarlo!).', 'La primera vez se calibra: tu posición y 3 tiros.'] }
 };
 var tutoMode = null, tutoT0 = 0;
-function tutoModes() { return ['pull', 'swipe', 'meter'].concat(Sim.supported() && IS_TOUCH ? ['sim'] : []); }
+function tutoModes() { return ['aro', 'pull', 'swipe', 'meter'].concat(Sim.supported() && IS_TOUCH ? ['sim'] : []); }
 function openTuto(m) {
   tutoMode = m || (tutoModes().indexOf(S.input) >= 0 ? S.input : tutoModes()[0]); tutoT0 = performance.now();
   var md = TUTO[tutoMode];
@@ -1066,7 +1092,7 @@ function act(a, el) {
     case 'resetPlayer': if (editId && confirmAct('¿Reiniciar los puntajes de ' + S.profiles[editId].name + '?')) { var p0 = S.profiles[editId]; p0.coins = 0; p0.best = {}; p0.prac = { made: 0, att: 0, streak: 0 }; p0.ach = {}; p0.sk = { tiro: 70, rango: 70, ritmo: 70, clutch: 70 }; save(); toast('Puntajes reiniciados'); } break;
     case 'delPlayer': if (editId && confirmAct('¿Borrar a ' + S.profiles[editId].name + '?')) { delete S.profiles[editId]; S.roster = S.roster.filter(function (x) { return x !== editId; }); save(); stack = []; show('start', false); } break;
     case 'toPick': startPicking(); break;
-    case 'cycleInput': { var l = ['pull', 'swipe', 'meter'].concat(Sim.supported() && IS_TOUCH ? ['sim'] : []); S.input = l[(l.indexOf(S.input) + 1) % l.length]; save(); RENDER.mode(); if (S.input === 'sim') toast('📱 Agarrá el celu normal, subilo a la frente y tirá como si fuera la pelota'); break; }
+    case 'cycleInput': { var l = ['aro', 'pull', 'swipe', 'meter'].concat(Sim.supported() && IS_TOUCH ? ['sim'] : []); S.input = l[(l.indexOf(S.input) + 1) % l.length]; save(); RENDER.mode(); if (S.input === 'sim') toast('📱 Agarrá el celu normal, subilo a la frente y tirá como si fuera la pelota'); break; }
     case 'cycleRival': { var ids = ['no'].concat(STARS.filter(function (s) { return Arcade.has(s.id) && (!s.secret || S.secret); }).map(function (s) { return s.id; })); S.rival = ids[(ids.indexOf(S.rival) + 1) % ids.length]; save(); RENDER.mode(); break; }
     case 'toggleRotate': S.rotate = !S.rotate; save(); RENDER.mode(); break;
     case 'editMe': {

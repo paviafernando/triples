@@ -3,7 +3,7 @@
 var Tuto = (function () {
   var U = {}, imgs = {};
   ['deslizar', 'simulacion', 'medidor', 't_mano', 't_gomera', 't_celu', 't_celu_tiro', 't_control'].forEach(function (k) { var im = new Image(); im.onload = function () { imgs[k] = im; }; im.src = '/assets/ui/' + k + '.webp'; });
-  var demos = { pull: new Pull(), swipe: new Flick() }, st = {};
+  var demos = { pull: new Pull(), swipe: new Flick(), aro: new Flick({ shape: true, trail: 0.9 }) }, st = {};
   var lerp = function (a, b, k) { return a + (b - a) * k; };
   var ease = function (k) { return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; };
   function ball(c, x, y, r, rot) { Court.drawBallScreen(c, x, y, r, rot || 0, false, false); }
@@ -26,6 +26,28 @@ var Tuto = (function () {
     var r = Math.min(w, h) * 0.06, hx = w * 0.78, hy = h * 0.24, bx = w * 0.38, by = h * 0.68;
     hoop(c, hx, hy, r * 3);
     var L = 3.6, k = (t % L) / L, T0 = t % L;
+    if (mode === 'aro') {
+      var A = demos.aro, q0 = 0.45, q1 = 1.45, loopy = Math.floor(t / L) % 2 === 1;
+      var tx = hx - r * 1.2, ty = hy + r * 0.6;
+      var pt = function (e) {
+        var x = bx + (tx - bx) * e, y = by + (ty - by) * e - Math.sin(e * Math.PI) * h * 0.3;
+        if (loopy && e > 0.35 && e < 0.7) { var ph = (e - 0.35) / 0.35 * Math.PI * 2, R = r * 1.3; x += Math.sin(ph) * R; y -= (1 - Math.cos(ph)) * R; }
+        return [x, y];
+      };
+      var opt = { ballX: bx, ballY: by, r: r, zone: [0.88, 1.12], drawBall: function (cc, x, y, rr) { ball(cc, x, y, rr); } };
+      if (T0 < q0) { st.aro = 0; A.cancel(); ball(c, bx, by, r); hand(c, bx, by, r); }
+      else if (T0 < q1) {
+        if (!st.aro) { A.start(bx, by, h, { x: tx - bx, y: ty - by }, Math.hypot(tx - bx, ty - by) * 0.85 / h); st.aro = 1; }
+        var e5 = ease((T0 - q0) / (q1 - q0)), pp = pt(e5); A.move(pp[0], pp[1]); A.draw(c, 1 / 60, opt); hand(c, pp[0], pp[1], r);
+      } else {
+        if (st.aro === 1) { A.end(); st.aro = 2; }
+        A.draw(c, 1 / 60, { ballX: bx, ballY: by, r: r, noIdle: true, drawBall: function () {} });
+        var k6 = Math.min(1, (T0 - q1) / 1.1); flight(c, k6, tx, ty, hx, hy, r);
+        if (k6 >= 1) label(c, loopy ? '¡CON EFECTO!' : '¡ADENTRO!', w / 2, h * 0.12, r * 1.5);
+      }
+      label(c, loopy ? 'un rulo = efecto' : 'dibujá el tiro hacia el aro', w * 0.5, h * 0.92, r * 1.05, '#fff');
+      return;
+    }
     if (mode === 'pull') {
       var P = demos.pull, start = 0.35, pullEnd = 1.5, rel = 1.75;
       if (T0 < start) { st.pull = 0; P.cancel(); P.draw(c, 1 / 60, { ballX: bx, ballY: by, r: r, drawBall: function (cc, x, y, rr) { ball(cc, x, y, rr); } }); hand(c, bx, by + r * 0.4 + (1 - T0 / start) * r * 3, r); }

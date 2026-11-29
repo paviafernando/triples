@@ -9,8 +9,15 @@ function Flick(opts) {
 }
 Flick.IDEAL_D = 0.28;   // largo ideal (fracción del alto de pantalla)
 Flick.IDEAL_V = 1.9;    // velocidad ideal (altos de pantalla por segundo)
-Flick.prototype.start = function (x, y, H) {
+/* dir: hacia dónde es "adelante" en pantalla (vector unitario, y hacia abajo). Por defecto arriba.
+   En el modo "Al aro" es la dirección de la pelota al aro: se mide todo a lo largo de esa línea. */
+Flick.prototype.al = function (ax, ay, bx, by) { return ((bx - ax) * this.dx + (by - ay) * this.dy) / this.H; };
+Flick.prototype.pp = function (ax, ay, bx, by) { return ((bx - ax) * -this.dy + (by - ay) * this.dx) / this.H; };
+Flick.prototype.start = function (x, y, H, dir, ideal) {
   var now = performance.now() / 1000;
+  this.idD = ideal || Flick.IDEAL_D; this.idV = ideal ? ideal * 3.4 : Flick.IDEAL_V; // en "Al aro" el largo ideal es la distancia al aro
+  this.wD = this.o.shape ? 0.58 : 0.42;
+  var L = dir ? Math.hypot(dir.x, dir.y) : 0; this.dx = L ? dir.x / L : 0; this.dy = L ? dir.y / L : -1;
   this.H = H; this.x0 = x; this.y0 = y; this.active = true; this.pts = [{ x: x, y: y, t: now }];
   this.power = 0; this.peak = 0; this.vx = 0; this.vy = 0; this.res = null; this.ticks = {};
   this.ball = { x: x, y: y, vx: 0, vy: 0, sx: 1, sy: 1 };
@@ -18,7 +25,7 @@ Flick.prototype.start = function (x, y, H) {
 Flick.prototype.move = function (x, y) {
   if (!this.active) return;
   var now = performance.now() / 1000, p = this.pts[this.pts.length - 1], dt = Math.max(0.004, now - p.t);
-  var ivx = (x - p.x) / this.H / dt, ivy = (p.y - y) / this.H / dt;  // y hacia arriba positiva
+  var ivx = this.pp(p.x, p.y, x, y) / dt, ivy = this.al(p.x, p.y, x, y) / dt;  // ivy: a lo largo de la dirección, ivx: de costado
   var k = Math.min(1, dt / 0.05);                                        // suavizado ~50 ms
   this.vx += (ivx - this.vx) * k; this.vy += (ivy - this.vy) * k;
   this.pts.push({ x: x, y: y, t: now, v: Math.hypot(ivx, ivy) });
@@ -30,37 +37,56 @@ Flick.prototype.move = function (x, y) {
   th.forEach(function (v, i) { if (self.power >= v && !self.ticks[i]) { self.ticks[i] = 1; try { navigator.vibrate && navigator.vibrate(i === 2 ? 25 : 8); } catch (e) {} } });
 };
 Flick.prototype.calc = function () {
-  var last = this.pts[this.pts.length - 1], d = Math.max(0, (this.y0 - last.y) / this.H);
+  var last = this.pts[this.pts.length - 1], d = Math.max(0, this.al(this.x0, this.y0, last.x, last.y));
   // velocidad reciente (últimos 110 ms): mezcla de la actual y el pico, así un latigazo corto también vale
   var now = last.t, sp = 0, n = 0;
-  for (var i = this.pts.length - 1; i > 0 && now - this.pts[i].t < 0.11; i--) { sp += (this.pts[i - 1].y - this.pts[i].y) / this.H / Math.max(0.004, this.pts[i].t - this.pts[i - 1].t); n++; }
+  for (var i = this.pts.length - 1; i > 0 && now - this.pts[i].t < 0.11; i--) { sp += this.al(this.pts[i - 1].x, this.pts[i - 1].y, this.pts[i].x, this.pts[i].y) / Math.max(0.004, this.pts[i].t - this.pts[i - 1].t); n++; }
   sp = n ? sp / n : 0;
   var v = Math.max(sp, this.peak * 0.85);
-  return 0.42 * Math.min(2.2, d / Flick.IDEAL_D) + 0.58 * Math.min(2.2, v / Flick.IDEAL_V);
+  return this.wD * Math.min(2.2, d / this.idD) + (1 - this.wD) * Math.min(2.2, v / this.idV);
 };
 /* Termina el gesto: devuelve {pe, ae, power} o null si fue muy corto */
 Flick.prototype.end = function () {
   if (!this.active) return null; this.active = false;
-  var last = this.pts[this.pts.length - 1], d = (this.y0 - last.y) / this.H;
+  var last = this.pts[this.pts.length - 1], d = this.al(this.x0, this.y0, last.x, last.y);
   this.ghost = this.pts.slice(); this.relT = performance.now() / 1000;
   if (d < 0.05 || this.pts.length < 3) { this.res = null; return null; }
   var pw = this.calc();
   // dirección: 60 % el final del gesto, 40 % el total
-  var a = this.pts[Math.max(0, this.pts.length - 6)], devEnd = Math.atan2(last.x - a.x, a.y - last.y), devAll = Math.atan2(last.x - this.x0, this.y0 - last.y);
-  var dev = (devEnd * 0.6 + devAll * 0.4) * 180 / Math.PI;
-  for (var i = 0; i < 26; i++) { var an = Math.random() * Math.PI * 2, s = 120 + Math.random() * 380; this.sparks.push({ x: last.x, y: last.y, vx: Math.cos(an) * s + this.vx * this.H * 0.15, vy: Math.sin(an) * s - this.vy * this.H * 0.2, life: 0.5 + Math.random() * 0.3, max: 0.8 }); }
-  if (this.ball) { this.ball.vx = this.vx * this.H * 0.6; this.ball.vy = -Math.max(0.8, this.vy) * this.H * 0.9; this.ball.fly = true; }
+  var a = this.pts[Math.max(0, this.pts.length - 6)], devEnd = Math.atan2(this.pp(a.x, a.y, last.x, last.y), this.al(a.x, a.y, last.x, last.y)), devAll = Math.atan2(this.pp(this.x0, this.y0, last.x, last.y), this.al(this.x0, this.y0, last.x, last.y));
+  var dev = (this.o.shape ? devAll : devEnd * 0.6 + devAll * 0.4) * 180 / Math.PI;
+  if (this.o.dead) dev = dev > 0 ? Math.max(0, dev - this.o.dead) : Math.min(0, dev + this.o.dead); // tolerancia (modo Al aro)
+  var svx = this.vy * this.dx + this.vx * -this.dy, svy = this.vy * this.dy + this.vx * this.dx; // velocidad en pantalla
+  for (var i = 0; i < 26; i++) { var an = Math.random() * Math.PI * 2, s = 120 + Math.random() * 380; this.sparks.push({ x: last.x, y: last.y, vx: Math.cos(an) * s + svx * this.H * 0.15, vy: Math.sin(an) * s + svy * this.H * 0.2, life: 0.5 + Math.random() * 0.3, max: 0.8 }); }
+  if (this.ball) { var bv = Math.max(0.8, this.vy) / Math.max(0.1, this.vy); this.ball.vx = svx * bv * this.H * 0.6; this.ball.vy = svy * bv * this.H * 0.9; this.ball.fly = true; }
   var vEnd = Math.max(0, this.vy), early = 0, ne = 0;
-  for (var j = this.pts.length - 1; j > 0; j--) { var age = last.t - this.pts[j].t; if (age > 0.12 && age < 0.3) { early += (this.pts[j - 1].y - this.pts[j].y) / this.H / Math.max(0.004, this.pts[j].t - this.pts[j - 1].t); ne++; } }
+  for (var j = this.pts.length - 1; j > 0; j--) { var age = last.t - this.pts[j].t; if (age > 0.12 && age < 0.3) { early += this.al(this.pts[j - 1].x, this.pts[j - 1].y, this.pts[j].x, this.pts[j].y) / Math.max(0.004, this.pts[j].t - this.pts[j - 1].t); ne++; } }
   early = ne ? early / ne : vEnd;
   var snap = Math.max(0, Math.min(2, (vEnd - early) / Flick.IDEAL_V));           // aceleró al final = golpe de muñeca
   var curve = Math.abs(devEnd - devAll) * 180 / Math.PI;                       // trazo curvo
   var spin = -(3 + Math.min(2.4, vEnd / Flick.IDEAL_V) * 7 + snap * 6 + Math.min(30, curve) * 0.15);
-  this.res = { power: pw, pe: (pw - 1) * 0.07, ae: dev * 0.12, spin: Math.max(-26, spin), rot: this.ball ? this.ball.rot || 0 : 0 };
+  var shp = this.o.shape ? this.shape() : null;
+  if (shp && shp.loop) spin = shp.loopSpin;
+  this.res = { power: pw, dev: dev, arc: shp ? shp.arc : null, loop: shp ? shp.loop : 0, peak: shp ? shp.ratio : 0, pe: (pw - 1) * 0.07, ae: dev * (this.o.aeK || 0.12), spin: Math.max(shp && shp.loop ? -45 : -26, spin), rot: this.ball ? this.ball.rot || 0 : 0 };
   return this.res;
 };
+/* Forma del trazo (modo Al aro): qué tan alto es el pico (→ parábola más alta) y si hizo un rulo (→ efecto).
+   En pantalla y crece hacia abajo: un giro horario de la pelota con el aro a la derecha es efecto hacia adelante (topspin). */
+Flick.prototype.shape = function () {
+  var P = this.pts, a = P[0], z = P[P.length - 1], cx = z.x - a.x, cy = z.y - a.y, L = Math.hypot(cx, cy) || 1;
+  var nx = cy / L, ny = -cx / L; if (ny > 0) { nx = -nx; ny = -ny; }   // normal "hacia arriba"
+  var hmax = 0, turn = 0, ph = null, lx = a.x, ly = a.y;
+  for (var i = 1; i < P.length; i++) {
+    var h = (P[i].x - a.x) * nx + (P[i].y - a.y) * ny; if (h > hmax) hmax = h;
+    var dx = P[i].x - lx, dy = P[i].y - ly; if (dx * dx + dy * dy < 16) continue;
+    var hd = Math.atan2(dy, dx); if (ph !== null) { var d = hd - ph; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; turn += d; }
+    ph = hd; lx = P[i].x; ly = P[i].y;
+  }
+  var ratio = Math.min(1, hmax / L), loop = Math.abs(turn) > 4.4 ? (turn > 0 ? 1 : -1) : 0;
+  return { ratio: ratio, arc: 44 + Math.min(0.9, ratio) * 30, turn: turn, loop: loop, loopSpin: loop * Math.min(42, 20 + (Math.abs(turn) - 4.4) * 5) };
+};
 Flick.prototype.cancel = function () { this.active = false; this.pts = []; this.ghost = []; };
-Flick.prototype.preview = function () { return this.active && this.pts.length > 2 ? { pe: (this.power - 1) * 0.07, power: this.power } : null; };
+Flick.prototype.preview = function () { return this.active && this.pts.length > 2 ? { pe: (this.power - 1) * 0.07, power: this.power, arc: this.o.shape && this.pts.length > 4 ? this.shape().arc : null } : null; };
 
 /* ---------- dibujo ---------- */
 // opts: {ballX, ballY, r, fire, drawBall(ctx,x,y,r), zone:[min,max]}
@@ -78,14 +104,14 @@ Flick.prototype.draw = function (c, dt, o) {
   } else if (b.fly) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.vy += this.H * 0.4 * dt; b.rot = (b.rot || 0) + (this.res ? this.res.spin : -10) * dt; b.sx = b.sy = Math.max(0, 1 - (now - this.relT) * 2.2);
     if (b.sx <= 0) { b.fly = false; this.ball = null; b = null; }
-  } else { b = { x: o.ballX, y: o.ballY, sx: 1 + Math.sin(now * 5) * 0.03, sy: 1 - Math.sin(now * 5) * 0.03 }; }
+  } else if (o.noIdle) { b = null; } else { b = { x: o.ballX, y: o.ballY, sx: 1 + Math.sin(now * 5) * 0.03, sy: 1 - Math.sin(now * 5) * 0.03 }; }
 
   // estela: cinta que se afina, con brillo; la cola se desvanece por edad
-  var trail = this.active ? this.pts : this.ghost, life = this.active ? 0.28 : Math.max(0, 0.28 - (now - this.relT));
+  var TL = this.o.trail || 0.28, trail = this.active ? this.pts : this.ghost, life = this.active ? TL : Math.max(0, TL - (now - this.relT));
   if (trail.length > 1 && life > 0) {
     var seg = [];
-    for (var i = 0; i < trail.length; i++) { var age = (this.active ? now : this.relT) - trail[i].t; if (age < 0.28) seg.push(trail[i]); }
-    if (!this.active) { var cut = Math.floor(seg.length * Math.min(1, (now - this.relT) / 0.28)); seg = seg.slice(cut); }
+    for (var i = 0; i < trail.length; i++) { var age = (this.active ? now : this.relT) - trail[i].t; if (age < TL) seg.push(trail[i]); }
+    if (!this.active) { var cut = Math.floor(seg.length * Math.min(1, (now - this.relT) / TL)); seg = seg.slice(cut); }
     if (seg.length > 1) {
       var W = r * 1.15;
       c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
@@ -93,7 +119,7 @@ Flick.prototype.draw = function (c, dt, o) {
         for (var j = 1; j < seg.length; j++) {
           var k = j / (seg.length - 1), p0 = seg[j - 1], p1 = seg[j], vel = Math.min(1, (p1.v || 0) / 4);
           var wd = W * (0.15 + 0.85 * k) * (0.7 + vel * 0.5);
-          c.globalAlpha = (0.25 + 0.75 * k) * (this.active ? 1 : life / 0.28);
+          c.globalAlpha = (0.25 + 0.75 * k) * (this.active ? 1 : life / TL);
           if (pass === 0) { c.strokeStyle = fire ? 'rgba(255,90,0,.55)' : 'rgba(80,200,255,.45)'; c.lineWidth = wd * 2.1; c.shadowColor = fire ? '#ff6a00' : '#5fd0ff'; c.shadowBlur = 18; }
           else { c.strokeStyle = fire ? '#ffe08a' : '#ffffff'; c.lineWidth = wd * 0.8; c.shadowBlur = 0; }
           c.beginPath(); c.moveTo(p0.x, p0.y); c.lineTo(p1.x, p1.y); c.stroke();

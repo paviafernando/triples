@@ -29,6 +29,7 @@ var Arcade = (function () {
     return { x: bg.rim[0] - p[2] * ppm * 0.86 * sc, y: bg.floorY + d * 16 - yy * ppm * sc, s: sc, ppm: ppm };
   }
   A.W2B = W2B;
+  A.rimScreen = function () { if (!A.meta || !A.meta._bg) return null; return B2S({ x: A.meta._bg.rim[0], y: A.meta._bg.rim[1] }); };
   var cam = { x: 960, s: 1, ox: 0, oy: 0 };
   function B2S(b) { return { x: (b.x - cam.ox) * cam.s, y: (b.y - cam.oy) * cam.s }; }
 
@@ -141,7 +142,7 @@ var Arcade = (function () {
   }
   function drawAim(c, G, princess) {
     var from = Court.handWorld(G.shooter), tgt = [RIM.x, RIM.y, RIM.z - 0.03];
-    var sol = Court.solveShot(from, tgt, (G.diff === 'facil' ? 54 : 50) * Math.PI / 180);
+    var sol = Court.solveShot(from, tgt, Math.max(38, Math.min(74, G.aim.arc || (G.diff === 'facil' ? 54 : 50))) * Math.PI / 180);
     var v = sol.v * (1 + G.aim.pe * (G.aim.k || 1)), hv = v * Math.cos(sol.th), vy = v * Math.sin(sol.th);
     sol.yaw += (G.aim.ae || 0) * (G.aim.k || 1) * Math.PI / 180;
     var frac = G.diff === 'facil' ? 1 : 0.42, tEnd = 2.2, pts = [];
